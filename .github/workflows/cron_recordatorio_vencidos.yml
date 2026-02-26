@@ -1,0 +1,52 @@
+name: Cron Recordatorio Vencidos
+
+on:
+  schedule:
+    # 12:00 UTC ≈ 09:00 Chile cuando está en UTC-3.
+    # Ojo: si Chile cambia por DST, GitHub cron NO se ajusta solo (si quieres, te digo el ajuste típico).
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: cron-recordatorio-vencidos
+  cancel-in-progress: false
+
+jobs:
+  ejecutar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Llamar cron_recordatorio_vencidos.php
+        env:
+          CRON_URL: ${{ secrets.CRON_URL_VENCIDOS }}
+          CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CRON_URL:-}" ]; then
+            echo "Falta secret CRON_URL_VENCIDOS"
+            exit 1
+          fi
+
+          if [ -z "${CRON_TOKEN:-}" ]; then
+            echo "Falta secret CRON_TOKEN"
+            exit 1
+          fi
+
+          echo "Calling: ${CRON_URL}?token=***"
+          curl -fsSL "${CRON_URL}?token=${CRON_TOKEN}" | tee response.json
+
+          # Validar que sea JSON y que venga ok=true
+          jq '.' response.json >/dev/null
+          OK="$(jq -r '.ok // "false"' response.json)"
+          if [ "$OK" != "true" ]; then
+            echo "El cron respondió ok=false"
+            echo "Respuesta:"
+            cat response.json
+            exit 1
+          fi
+
+          echo "✅ Cron OK"
+          echo "Resumen:"
+          jq -r 'del(.debug // empty)' response.json || true
